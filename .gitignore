@@ -99,3 +99,6 @@ pip-delete-this-directory.txt
 *.bak
 *.orig
 *.tmp
+# personal name mappings (see names_map.example.json)
+names_map.json
+faces/

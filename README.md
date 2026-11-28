@@ -60,7 +60,7 @@ pip install -r requirements.txt
 
 1. Create a `faces/` directory in the project root
 2. Add reference images (`.jpg` or `.png`) of people you want to recognize
-3. (Optional) Create `names_map.json` to map filenames to display names. The script reads it from the **current working directory**, so with the run command below it goes in the project root (the `src/names_map.json` in this repo is only picked up if you run the script from inside `src/`):
+3. (Optional) Copy `names_map.example.json` to `names_map.json` and map filenames to display names. The script reads it from the **current working directory**, so with the run command below it goes in the project root. `names_map.json` and `faces/` are git-ignored, so personal names and photos stay out of the repository:
 
 ```json
 {
@@ -104,9 +104,9 @@ Adjustable parameters in `test.py`:
 ```
 face-recognition/
 ├── src/
-│   ├── test.py           # Main application
-│   └── names_map.json    # Name mappings (read from the working directory, see Setup)
-├── faces/                # Reference images (user-created)
+│   └── test.py           # Main application
+├── faces/                # Reference images (user-created, git-ignored)
+├── names_map.example.json # Example name mapping (copy to names_map.json)
 ├── encodings.pkl         # Cached face encodings (auto-generated)
 ├── requirements.txt
 ├── LICENSE

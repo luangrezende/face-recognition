@@ -1,66 +1,48 @@
-# Face Recognition System
+# face-recognition
 
-Real-time face recognition using OpenCV and FAISS with GPU acceleration.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-![Python](https://img.shields.io/badge/python-3.8+-blue.svg)
-![OpenCV](https://img.shields.io/badge/opencv-4.x-green.svg)
-![License](https://img.shields.io/badge/license-MIT-blue.svg)
+Real-time face recognition from a webcam with OpenCV, `face_recognition` and FAISS. It labels each known face in the video window with a name and a confidence value.
 
-## Overview
-
-This application performs real-time face recognition through your webcam. It uses a multi-threaded pipeline to capture, process, and display video frames while identifying known faces with confidence scores.
-
-Face encodings are cached after the first run, and FAISS handles efficient similarity search with optional GPU acceleration (it falls back to CPU when no GPU is available).
-
-## Architecture
-
-Multi-threaded pipeline with three dedicated threads:
-- **Capture thread**: Grabs frames from the webcam
-- **Processing thread**: Detects faces and matches against known encodings using FAISS
-- **Display thread**: Renders bounding boxes and labels on the video feed
-
-This architecture allows real-time processing without blocking the video stream.
-
-## Tech Stack
-
-- **Python 3.8+**
-- **OpenCV** - Video capture and rendering
-- **face_recognition** - Face detection and encoding
-- **FAISS** - Fast similarity search (CPU/GPU)
-- **NumPy** - Array operations
-- **Pickle** - Encoding persistence
-
-## Getting Started
-
-### Prerequisites
-
-- Python 3.8 or higher
-- Webcam
-- CMake and a C++ build toolchain, needed to build `dlib` (a dependency of `face_recognition`):
-  - Windows: [CMake](https://cmake.org/download/) and Visual Studio Build Tools with the "Desktop development with C++" workload
-  - Linux: `sudo apt install build-essential cmake` (or your distribution's equivalent)
-  - macOS: `xcode-select --install` and `brew install cmake`
-- (Optional) NVIDIA GPU with CUDA for accelerated matching. Face detection uses the `cnn` model (`face_locations(..., model="cnn")`), which is very slow on CPU unless `dlib` was built with CUDA
-
-### Installation
-
-```bash
-# Clone the repository
-git clone https://github.com/luangrezende/face-recognition.git
-cd face-recognition
-
-# Install dependencies (building dlib can take several minutes)
-pip install -r requirements.txt
-
-# For GPU support, install faiss-gpu instead of faiss-cpu:
-# pip install faiss-gpu
+```mermaid
+flowchart LR
+    cam[Webcam<br/>640x480 MJPG] --> vs[VideoStream thread<br/>keeps latest frame]
+    vs --> cap[Capture thread<br/>every 4th frame]
+    cap --> fq[(frame_queue<br/>max 100)]
+    fq --> proc[Processing thread<br/>half-size, CNN detect,<br/>encode, FAISS search]
+    proc --> pq[(processed_queue<br/>max 100)]
+    pq --> disp[Display thread<br/>boxes, labels, cv2.imshow]
 ```
 
-### Setup
+## What it does
 
-1. Create a `faces/` directory in the project root
-2. Add reference images (`.jpg` or `.png`) of people you want to recognize
-3. (Optional) Copy `names_map.example.json` to `names_map.json` and map filenames to display names. The script reads it from the **current working directory**, so with the run command below it goes in the project root. `names_map.json` and `faces/` are git-ignored, so personal names and photos stay out of the repository:
+- Captures webcam video and runs detection and matching on a separate thread from capture and display.
+- Detects faces with the `face_recognition` CNN model and matches each 128-dimensional encoding against your reference photos with a FAISS `IndexFlatL2` index.
+- Draws a box with `name (confidence)` for each face, or `Desconhecido` when no reference is close enough.
+- Caches the reference encodings in `encodings.pkl` after the first run.
+- Uses a FAISS GPU index when one can be created, and falls back to CPU otherwise.
+
+## Quick start
+
+Requirements: Python, a webcam, and CMake plus a C++ toolchain to build `dlib` (a dependency of `face_recognition`). The `cnn` detector is very slow on CPU unless `dlib` was built with CUDA.
+
+```bash
+git clone https://github.com/luangrezende/face-recognition.git
+cd face-recognition
+pip install -r requirements.txt   # building dlib can take several minutes
+mkdir faces                       # add one .jpg or .png per person
+python src/test.py
+```
+
+Run it from the project root: `faces/`, `encodings.pkl` and `names_map.json` are resolved relative to the working directory. Press `q` in the video window, or Ctrl+C, to quit. The entry point is named `test.py` but it is the application, not a test suite.
+
+`requirements.txt` installs `faiss-cpu`. For the GPU index, install a FAISS build with GPU support instead.
+
+## Usage
+
+Reference photos go in `faces/`. Only files ending in lowercase `.jpg` or `.png` are read, and the first face found in each image is used. Images without a detectable face are skipped with a warning.
+
+By default the label is the filename without its extension. To use display names, copy `names_map.example.json` to `names_map.json`:
 
 ```json
 {
@@ -69,50 +51,38 @@ pip install -r requirements.txt
 }
 ```
 
-If `names_map.json` is not provided, filenames (without extensions) will be used as labels. Only files ending in lowercase `.jpg` or `.png` are read, and the first face found in each image is used.
-
-### Running
-
-Run it from the project root, so that `faces/`, `encodings.pkl` and `names_map.json` resolve there:
-
-```bash
-python src/test.py
-```
-
-The entry point is named `test.py`, although it is the application and not a test suite. Press `q` in the video window (or Ctrl+C) to quit.
-
-## How It Works
-
-1. On first run, the system generates face encodings for all images in `faces/` and saves them to `encodings.pkl`
-2. Subsequent runs load cached encodings for faster startup. The cache is not refreshed when you change `faces/` or `names_map.json`: delete `encodings.pkl` to rebuild it
-3. Each detected face is matched against a FAISS `IndexFlatL2` index. The metric is the **squared** L2 distance between 128-dimensional encodings (FAISS returns squared distances)
-4. A face is a match when its squared L2 distance to the nearest known encoding is below `TOLERANCE` (0.6, which is a Euclidean distance of about 0.77). Matches are labeled with the name and a confidence of `1 - distance`; anything else is labeled `Desconhecido`
-5. Bounding boxes persist for 30 displayed frames after detection
-6. Frames are captured at 640x480, one in every 4 is processed, and detection runs on a half-size copy of the frame
+`faces/` and `names_map.json` are git-ignored, as is `encodings.pkl`. The cache is not refreshed when `faces/` or `names_map.json` change: delete `encodings.pkl` to rebuild it.
 
 ## Configuration
 
-Adjustable parameters in `test.py`:
+Constants at the top of `src/test.py`:
 
-- `TOLERANCE` - Maximum squared L2 distance for a match (default: 0.6)
-- `FRAME_SKIP` - Process every Nth frame (default: 4)
-- `DISPLAY_TIME` - Frames to display label after detection (default: 30)
-- `KNOWN_FACES_DIR`, `ENCODINGS_FILE`, `NAMES_MAP_FILE` - Paths of the reference images, the encoding cache and the names map, all relative to the working directory
+| Name | Default | Meaning |
+| --- | --- | --- |
+| `TOLERANCE` | `0.6` | Maximum squared L2 distance for a match |
+| `FRAME_SKIP` | `4` | Process one frame out of every N |
+| `DISPLAY_TIME` | `30` | Displayed frames a box and label stay after a detection |
+| `KNOWN_FACES_DIR` | `faces` | Folder with reference images |
+| `ENCODINGS_FILE` | `encodings.pkl` | Encoding cache |
+| `NAMES_MAP_FILE` | `names_map.json` | Filename-to-name map |
 
-## Project Structure
+## How it works
 
-```
-face-recognition/
-├── src/
-│   └── test.py           # Main application
-├── faces/                # Reference images (user-created, git-ignored)
-├── names_map.example.json # Example name mapping (copy to names_map.json)
-├── encodings.pkl         # Cached face encodings (auto-generated)
-├── requirements.txt
-├── LICENSE
-└── README.md
-```
+- The camera is opened at 640x480 with the MJPG codec and a requested 60 FPS. A `VideoStream` thread keeps reading it so the latest frame is always available.
+- The capture thread pushes one frame in every `FRAME_SKIP` into `frame_queue`. The processing thread shrinks it to half size, detects faces with the `cnn` model, encodes them and searches the FAISS index for the nearest reference. The display thread draws the results and shows the window.
+- FAISS returns squared L2 distances. A face matches when the distance to its nearest reference is below `TOLERANCE`, and the confidence shown is `1 - distance`.
+- Boxes are scaled back to full-frame coordinates and kept in a dictionary keyed by name, for `DISPLAY_TIME` displayed frames.
+
+## What it does not do
+
+- It does not track faces across frames. Because boxes are keyed by name, several unknown faces in view share one `Desconhecido` box.
+- It does not detect a changed `faces/` folder; see Usage above.
+- It has no tests or CI.
+
+## Development
+
+There is no build step, test suite or linter in the repository. Run the application with `python src/test.py`.
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) for details.
+MIT, see [LICENSE](LICENSE).
